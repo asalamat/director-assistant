@@ -95,14 +95,24 @@ export function LinkedInAutopilot() {
   }, [])
 
   const [runningNow, setRunningNow] = useState(false)
+  // Run-now only queues the post; keep the button locked until the worker finishes,
+  // otherwise the stale "Overdue" view invites a second click that posts the next topic too.
   const runNow = async () => {
     setRunningNow(true); setError('')
+    const before = config?.last_post_at ?? null
     try {
       const res = await fetch('/api/social/linkedin/autopilot/run-now', { method: 'POST' })
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Failed to start')
-      const ap = await (api as any).getLinkedInAutopilot()
-      setConfig(ap.config)
-      if (config?.require_review) loadReviewQueue()
+      for (let i = 0; i < 40; i++) {  // ~6.5 min, matches the worker's 1-5 min pickup
+        await new Promise(r => setTimeout(r, 10000))
+        const ap = await (api as any).getLinkedInAutopilot()
+        if (ap.config?.last_post_at !== before) {  // worker sets last_post_at for published and review-queued posts
+          setConfig(ap.config)
+          if (ap.config?.require_review) loadReviewQueue()
+          return
+        }
+      }
+      setError('Post is taking longer than expected. Check Post History before trying again.')
     } catch (e) { setError((e as Error).message) }
     finally { setRunningNow(false) }
   }
@@ -331,7 +341,9 @@ export function LinkedInAutopilot() {
                 {new Date(config.next_post_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
                 {!config.enabled && ' · Paused'}
               </p>
-              {new Date(config.next_post_at) < new Date() && (
+              {runningNow ? (
+                <p className="text-xs text-accent mt-1">Generating and posting in the background. Don't click again.</p>
+              ) : new Date(config.next_post_at) < new Date() && (
                 <p className="text-xs text-amber-600 mt-1">Overdue — the app was probably off at the scheduled time.</p>
               )}
               <button
