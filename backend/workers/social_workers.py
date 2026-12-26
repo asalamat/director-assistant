@@ -99,24 +99,30 @@ async def _linkedin_autopilot_loop(app: "object") -> None:
             advisor = app.state.advisor
             ant = getattr(advisor.ai, "_anthropic", None)
             post_system = (
-                "You are a LinkedIn post writer. Output ONLY the post text — "
-                "no JSON, no code blocks, no labels, no introductions. "
-                "IMPORTANT: Keep the post under 2800 characters — LinkedIn hard-truncates at 3000."
+                "You write LinkedIn posts for an experienced IT and security leader, in their own voice. "
+                "Write like a real person talking to peers: first person, plain words, short sentences mixed with longer ones, "
+                "one concrete example or opinion from practice, and a clear point of view. "
+                "Never use em dashes or en dashes. Avoid AI-sounding words and phrases such as: delve, leverage, unlock, "
+                "game-changer, landscape, realm, robust, seamless, navigate, elevate, in today's fast-paced world, "
+                "it's not just X it's Y, let's dive in. No rhetorical-question openers, no lists of three for rhythm, "
+                "no motivational closing lines. At most one emoji, or none. "
+                "Output ONLY the post text: no JSON, no code blocks, no labels, no hashtags. "
+                "Keep it under 2800 characters (LinkedIn truncates at 3000)."
             )
-            if template_prompt:
-                post_prompt = f"{template_prompt}\n\nTopic: {topic}\n\nOutput ONLY the post text. Keep under 2800 characters."
-            else:
-                post_prompt = (
-                    f"Write a professional LinkedIn post about: {topic}.\n"
-                    "Engaging, well-structured with real line breaks. Emojis sparingly. "
-                    "Do NOT include hashtags. Output ONLY the post text."
-                )
+            # Template prompts describe the image style, so they only feed the image prompt below.
+            post_prompt = (
+                f"Write a LinkedIn post about: {topic}.\n"
+                "Open with a specific observation or a short story, not a generic statement. "
+                "Use real line breaks between short paragraphs. End with a genuine question or a practical takeaway."
+            )
             try:
                 ai_call = ant.messages.create if ant else advisor.ai.messages.create
                 resp = await ai_call(model="claude-sonnet-4-6", max_tokens=1500,
                                      system=post_system,
                                      messages=[{"role": "user", "content": post_prompt}])
                 post_text = resp.content[0].text.strip()
+                # Models still slip in dashes; they are the most obvious AI tell on LinkedIn.
+                post_text = post_text.replace(" — ", ", ").replace("—", ", ").replace(" – ", ", ")
             except Exception as e:
                 print(f"[linkedin-autopilot] post generation failed for '{topic}': {e}")
                 await asyncio.sleep(300)
@@ -143,13 +149,26 @@ async def _linkedin_autopilot_loop(app: "object") -> None:
                     print(f"[linkedin-autopilot] OpenAI key invalid (not starting with sk-) — no image for '{topic}'.")
                 if openai_key and openai_key.startswith("sk-"):
                     try:
-                        style_context = f" Visual style reference: {template_prompt}." if template_prompt else ""
+                        if template_prompt:
+                            style_rules = (
+                                f"Follow this visual style closely: {template_prompt}\n"
+                                "Any text, headings or notes shown in the image must be about this post's topic and key points, "
+                                "short and spelled correctly. Replace any example content in the style with this post's content."
+                            )
+                        else:
+                            style_rules = (
+                                "Photorealistic or clean editorial style, natural lighting, no text, no logos, no faces."
+                            )
                         dp_prompt = (
-                            f"Write a concise DALL-E image generation prompt for a professional LinkedIn post about: {topic}.{style_context} "
-                            "Requirements: cinematic lighting, clean modern composition, no text, no logos, no people's faces, business-appropriate. "
-                            "Return ONLY the prompt text, 1-2 sentences."
+                            f"Topic: {topic}\n\nPost:\n{post_text[:1500]}\n\n"
+                            "Write an image generation prompt for a picture that clearly illustrates THIS post. "
+                            "Pick one concrete scene or object a reader would instantly connect to the topic "
+                            "(for example a laptop showing a login prompt for identity security, a server rack for operating systems, "
+                            "an AI chat window on a screen for AI agents). Avoid generic abstract glowing networks, brains, or circuit backgrounds.\n"
+                            f"{style_rules}\n"
+                            "Return ONLY the prompt text, 2-4 sentences."
                         )
-                        dp_resp = await ai_call(model="claude-haiku-4-5-20251001", max_tokens=120,
+                        dp_resp = await ai_call(model="claude-haiku-4-5-20251001", max_tokens=300,
                                                 messages=[{"role": "user", "content": dp_prompt}])
                         dalle_prompt = dp_resp.content[0].text.strip()
                     except Exception:
