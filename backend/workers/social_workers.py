@@ -58,6 +58,15 @@ async def _linkedin_scheduler_loop(app: "object") -> None:
         await asyncio.sleep(60)
 
 
+def _linkedin_autopilot_failed(cache, row_id: int, error: str) -> None:
+    """Show the failure in the UI and retry in 1h, not every 5 min (each try costs AI calls)."""
+    from datetime import datetime, timedelta
+    retry_at = (datetime.now() + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
+    with cache._conn() as conn:
+        conn.execute("UPDATE linkedin_autopilot SET last_error=?, next_post_at=? WHERE id=?",
+                     (error[:500], retry_at, row_id))
+
+
 async def _linkedin_autopilot_loop(app: "object") -> None:
     """Generate and publish LinkedIn posts on autopilot schedule."""
     import json, uuid
@@ -125,6 +134,7 @@ async def _linkedin_autopilot_loop(app: "object") -> None:
                 post_text = post_text.replace(" — ", ", ").replace("—", ", ").replace(" – ", ", ")
             except Exception as e:
                 print(f"[linkedin-autopilot] post generation failed for '{topic}': {e}")
+                _linkedin_autopilot_failed(cache, row["id"], f"Post generation failed: {e}")
                 await asyncio.sleep(300)
                 continue
 
@@ -234,6 +244,7 @@ async def _linkedin_autopilot_loop(app: "object") -> None:
                 result = await _publish_to_linkedin(post_text, settings, image_url, content_type)
                 if "error" in result:
                     print(f"[linkedin-autopilot] publish failed for '{topic}': {result['error']}")
+                    _linkedin_autopilot_failed(cache, row["id"], result["error"])
                     await asyncio.sleep(300)
                     continue
 
@@ -253,7 +264,7 @@ async def _linkedin_autopilot_loop(app: "object") -> None:
 
             with cache._conn() as conn:
                 conn.execute(
-                    "UPDATE linkedin_autopilot SET topic_index=?, last_post_at=?, next_post_at=? WHERE id=?",
+                    "UPDATE linkedin_autopilot SET topic_index=?, last_post_at=?, next_post_at=?, last_error=NULL WHERE id=?",
                     (new_index, now_str, next_post_at_new, row["id"]),
                 )
             print(f"[linkedin-autopilot] posted '{topic}' → next: {next_post_at_new} (topic {new_index + 1}/{len(topics)})")

@@ -121,6 +121,10 @@ def _ensure_tables(cache):
                 conn.execute(f"ALTER TABLE linkedin_autopilot ADD COLUMN {col} INTEGER DEFAULT {defval}")
             except Exception:
                 pass
+        try:
+            conn.execute("ALTER TABLE linkedin_autopilot ADD COLUMN last_error TEXT")
+        except Exception:
+            pass
 
 
 def _ensure_voice_profile_table(cache):
@@ -1095,7 +1099,7 @@ async def run_autopilot_now(request: Request):
     _ensure_tables(cache)
     now_str = datetime.now().strftime("%Y-%m-%dT%H:%M")
     with cache._conn() as conn:
-        cur = conn.execute("UPDATE linkedin_autopilot SET enabled=1, next_post_at=?", (now_str,))
+        cur = conn.execute("UPDATE linkedin_autopilot SET enabled=1, next_post_at=?, last_error=NULL", (now_str,))
     if not cur.rowcount:
         raise HTTPException(404, "Autopilot not configured")
     return {"status": "queued", "next_post_at": now_str}

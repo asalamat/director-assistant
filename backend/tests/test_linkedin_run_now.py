@@ -45,3 +45,19 @@ def test_run_now_enables_and_sets_due(tmp_path):
         row = conn.execute("SELECT enabled, next_post_at FROM linkedin_autopilot").fetchone()
     assert row["enabled"] == 1
     assert row["next_post_at"] == r.json()["next_post_at"] > "2026-11-15T09:00"
+
+
+def test_failure_is_recorded_backs_off_and_run_now_clears_it(tmp_path):
+    from workers.social_workers import _linkedin_autopilot_failed
+    c, cache = _client(tmp_path)
+    with cache._conn() as conn:
+        conn.execute("INSERT INTO linkedin_autopilot (topics, next_post_at) VALUES ('[\"a\"]', '2026-11-15T09:00')")
+
+    def row():
+        with cache._conn() as conn:
+            return conn.execute("SELECT * FROM linkedin_autopilot").fetchone()
+
+    _linkedin_autopilot_failed(cache, row()["id"], "EXPIRED_ACCESS_TOKEN")
+    assert row()["last_error"] == "EXPIRED_ACCESS_TOKEN" and row()["next_post_at"] > "2026-11-15T09:00"
+    c.post("/api/social/linkedin/autopilot/run-now")
+    assert row()["last_error"] is None

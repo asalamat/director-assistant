@@ -12,6 +12,7 @@ interface AutopilotConfig {
   topic_index: number
   last_post_at: string | null
   next_post_at: string | null
+  last_error?: string | null
   require_review: number
   fixed_hashtags: string[]
 }
@@ -109,6 +110,10 @@ export function LinkedInAutopilot() {
         if (ap.config?.last_post_at !== before) {  // worker sets last_post_at for published and review-queued posts
           setConfig(ap.config)
           if (ap.config?.require_review) loadReviewQueue()
+          return
+        }
+        if (ap.config?.last_error) {  // run-now cleared it, so this is from this attempt
+          setConfig(ap.config)
           return
         }
       }
@@ -345,6 +350,13 @@ export function LinkedInAutopilot() {
                 <p className="text-xs text-accent mt-1">Generating and posting in the background. Don't click again.</p>
               ) : new Date(config.next_post_at) < new Date() && (
                 <p className="text-xs text-amber-600 mt-1">Overdue — the app was probably off at the scheduled time.</p>
+              )}
+              {!runningNow && config.last_error && (
+                <p role="alert" className="text-xs text-red-600 mt-1 break-words">
+                  Last attempt failed: {config.last_error.includes('EXPIRED_ACCESS_TOKEN')
+                    ? 'LinkedIn access token expired. Paste a new token in Settings → LinkedIn, then start again.'
+                    : config.last_error}
+                </p>
               )}
               <button
                 onClick={runNow}
