@@ -1,6 +1,6 @@
 {
   "name": "director-assistant",
-  "version": "3.71.67",
+  "version": "3.71.68",
   "type": "module",
   "scripts": {
     "dev": "vite",

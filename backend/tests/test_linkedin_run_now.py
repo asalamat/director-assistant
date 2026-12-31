@@ -61,3 +61,23 @@ def test_failure_is_recorded_backs_off_and_run_now_clears_it(tmp_path):
     assert row()["last_error"] == "EXPIRED_ACCESS_TOKEN" and row()["next_post_at"] > "2026-11-15T09:00"
     c.post("/api/social/linkedin/autopilot/run-now")
     assert row()["last_error"] is None
+
+
+def test_worker_migrates_old_schema_before_using_it(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from workers import social_workers
+    cache = FakeCache(str(tmp_path / "old.db"))
+    with cache._conn() as conn:  # table as shipped before last_error existed
+        conn.execute("CREATE TABLE linkedin_autopilot (id INTEGER PRIMARY KEY, topics TEXT, enabled INTEGER, next_post_at TEXT)")
+
+    async def stop(_):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(social_workers.asyncio, "sleep", stop)
+    try:
+        asyncio.run(social_workers._linkedin_autopilot_loop(SimpleNamespace(state=SimpleNamespace(cache=cache))))
+    except asyncio.CancelledError:
+        pass
+    with cache._conn() as conn:
+        assert "last_error" in [r["name"] for r in conn.execute("PRAGMA table_info(linkedin_autopilot)")]

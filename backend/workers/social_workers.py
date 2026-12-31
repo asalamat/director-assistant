@@ -74,7 +74,8 @@ async def _linkedin_autopilot_loop(app: "object") -> None:
         try:
             cache = app.state.cache
             from datetime import datetime, timedelta
-            from routers.social import _get_linkedin_settings, _get_openai_key, _publish_to_linkedin
+            from routers.social import _get_linkedin_settings, _get_openai_key, _publish_to_linkedin, _ensure_tables
+            _ensure_tables(cache)  # worker can run before any page visit migrates the schema
 
             with cache._conn() as conn:
                 row = conn.execute(
